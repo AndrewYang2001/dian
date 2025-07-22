@@ -18,7 +18,19 @@
             </tr>
         </thead>
         <tbody>
-            <!-- 数据将通过DataTables动态加载 -->
+            <!-- Thymeleaf循环渲染客户数据 -->
+            <tr th:each="customer : ${customers}">
+                <td th:text="${customer.customerCode}"></td>
+                <td th:text="${customer.customerName}"></td>
+                <td th:text="${customer.address}"></td>
+                <td th:text="${customer.phone}"></td>
+                <td th:text="${customer.customerType}"></td>
+                <td>
+                    <!-- 这里可以放编辑、删除等操作按钮 -->
+                    <button class="btn btn-sm btn-info">编辑</button>
+                    <button class="btn btn-sm btn-danger">删除</button>
+                </td>
+            </tr>
         </tbody>
     </table>
 </div> 

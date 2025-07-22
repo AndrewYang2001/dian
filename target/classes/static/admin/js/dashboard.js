@@ -80,6 +80,19 @@ function initializeDashboard() {
     loadRecentReadings();
 }
 
+// 加载仪表盘统计数据
+function loadDashboardStats() {
+    // 获取客户总数
+    $.ajax({
+        url: '/api/customers/count',
+        method: 'GET',
+        success: function(count) {
+            $('#totalCustomers').text(count);
+        }
+    });
+    // 你可以在这里继续加载其他统计数据
+}
+
 // 初始化客户管理表格
 function initializeCustomersTable() {
     customersTable = $('#customersTable').DataTable({
@@ -111,6 +124,120 @@ function initializeCustomersTable() {
     // 加载客户数据
     loadCustomers();
 }
+
+// 加载客户数据
+function loadCustomers() {
+    $.ajax({
+        url: '/api/customers',
+        method: 'GET',
+        success: function(data) {
+            // 适配DataTables字段
+            const customers = data.map(item => ({
+                customerNo: item.customerCode,
+                customerName: item.customerName,
+                address: item.address,
+                phone: item.phone,
+                electricityType: item.customerType === 'RESIDENTIAL' ? '居民用电' : '商业用电'
+            }));
+            customersTable.clear().rows.add(customers).draw();
+        },
+        error: function() {
+            showAlert('加载客户数据失败，请稍后重试！', 'danger');
+        }
+    });
+}
+
+// 加载客户数据到表单（编辑）
+function loadCustomerData(customerNo) {
+    $.ajax({
+        url: '/api/customers',
+        method: 'GET',
+        success: function(data) {
+            const customer = data.find(item => item.customerCode == customerNo);
+            if (customer) {
+                $('#customerNo').val(customer.customerCode).prop('disabled', true);
+                $('#customerName').val(customer.customerName);
+                $('#address').val(customer.address);
+                $('#phone').val(customer.phone);
+                $('#electricityType').val(customer.customerType);
+                $('#customerModal').data('edit-id', customer.customerId);
+            }
+        }
+    });
+}
+
+// 编辑客户按钮
+function editCustomer(customerNo) {
+    openCustomerModal(customerNo);
+}
+
+// 删除客户按钮
+function deleteCustomer(customerNo) {
+    if (!confirm('确定要删除该客户吗？')) return;
+    // 先查出customerId
+    $.ajax({
+        url: '/api/customers',
+        method: 'GET',
+        success: function(data) {
+            const customer = data.find(item => item.customerCode == customerNo);
+            if (customer) {
+                $.ajax({
+                    url: '/api/customers/' + customer.customerId,
+                    method: 'DELETE',
+                    success: function() {
+                        showAlert('删除成功', 'success');
+                        loadCustomers();
+                    },
+                    error: function() {
+                        showAlert('删除失败', 'danger');
+                    }
+                });
+            }
+        }
+    });
+}
+
+// 保存客户（新增/编辑）
+$(document).on('click', '#saveCustomer', function() {
+    const customerId = $('#customerModal').data('edit-id');
+    const customer = {
+        customerCode: Number($('#customerNo').val()),
+        customerName: $('#customerName').val(),
+        address: $('#address').val(),
+        phone: $('#phone').val(),
+        customerType: $('#electricityType').val()
+    };
+    let method, url;
+    if (customerId) {
+        method = 'PUT';
+        url = '/api/customers/' + customerId;
+    } else {
+        method = 'POST';
+        url = '/api/customers';
+    }
+    $.ajax({
+        url: url,
+        method: method,
+        contentType: 'application/json',
+        data: JSON.stringify(customer),
+        success: function() {
+            showAlert('保存成功', 'success');
+            $('#customerModal').modal('hide');
+            loadCustomers();
+            $('#customerModal').removeData('edit-id');
+            $('#customerNo').prop('disabled', false);
+        },
+        error: function() {
+            showAlert('保存失败', 'danger');
+        }
+    });
+});
+
+// 打开新增客户时，确保户号可编辑
+$(document).on('click', '.btn-primary[onclick="openCustomerModal()"]', function() {
+    $('#customerNo').prop('disabled', false);
+    $('#customerModal').removeData('edit-id');
+});
 
 // 初始化电表管理表格
 function initializeMetersTable() {
