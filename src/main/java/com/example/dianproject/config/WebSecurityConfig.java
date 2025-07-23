@@ -49,7 +49,8 @@ public class WebSecurityConfig {
                 "/api/auth/**",    // 认证API
                 "/api/customer/**", // 客户API
                 "/api/customers/**", // 客户管理REST接口
-                "/api/electricity-price/**" // 新增：放行电价API
+                "/api/electricity-price/**", // 电价API
+                "/api/meters/**"   // 新增：电表管理API
             ).permitAll()
             .anyRequest().authenticated();
         

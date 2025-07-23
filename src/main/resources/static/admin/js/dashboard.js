@@ -90,7 +90,15 @@ function loadDashboardStats() {
             $('#totalCustomers').text(count);
         }
     });
-    // 你可以在这里继续加载其他统计数据
+
+    // 获取电表总数
+    $.ajax({
+        url: '/api/meters/count',
+        method: 'GET',
+        success: function(count) {
+            $('#totalMeters').text(count);
+        }
+    });
 }
 
 // 初始化客户管理表格
@@ -246,20 +254,35 @@ function initializeMetersTable() {
             url: '/admin/js/Chinese.json'
         },
         columns: [
-            { data: 'meterNo' },
-            { data: 'customerNo' },
-            { data: 'model' },
-            { data: 'installationDate' },
-            { data: 'multiplier' },
-            { data: 'currentReading' },
+            { data: 'meterCode' },
+            { data: 'customerCode' },
+            { data: 'customerName' },
+            { 
+                data: 'installationDate',
+                render: function(data) {
+                    return data ? new Date(data).toLocaleString() : '';
+                }
+            },
+            { 
+                data: 'multiplier',
+                render: function(data) {
+                    return data ? data.toFixed(2) : '0.00';
+                }
+            },
+            { 
+                data: 'currentReading',
+                render: function(data) {
+                    return data ? data.toFixed(2) : '0.00';
+                }
+            },
             {
                 data: null,
-                render: function(data, type, row) {
+                render: function(data) {
                     return `
-                        <button class="btn btn-sm btn-info btn-action" onclick="editMeter('${row.meterNo}')">
+                        <button class="btn btn-sm btn-info" onclick="editMeter(${data.meterId})">
                             <i class="fas fa-edit"></i>
                         </button>
-                        <button class="btn btn-sm btn-danger btn-action" onclick="deleteMeter('${row.meterNo}')">
+                        <button class="btn btn-sm btn-danger" onclick="deleteMeter(${data.meterId})">
                             <i class="fas fa-trash"></i>
                         </button>
                     `;
@@ -270,6 +293,152 @@ function initializeMetersTable() {
     
     // 加载电表数据
     loadMeters();
+    
+    // 绑定保存按钮事件
+    $('#saveMeter').off('click').on('click', saveMeter);
+}
+
+// 加载电表数据
+function loadMeters() {
+    $.ajax({
+        url: '/api/meters',
+        method: 'GET',
+        success: function(data) {
+            metersTable.clear().rows.add(data).draw();
+        },
+        error: function() {
+            showAlert('加载电表数据失败', 'danger');
+        }
+    });
+}
+
+// 加载客户列表
+function loadCustomerList() {
+    $.ajax({
+        url: '/api/customers',
+        method: 'GET',
+        success: function(data) {
+            const select = $('#customerId');
+            select.empty();
+            select.append('<option value="">请选择客户</option>');
+            data.forEach(function(customer) {
+                select.append(`<option value="${customer.customerId}">${customer.customerCode} - ${customer.customerName}</option>`);
+            });
+        },
+        error: function() {
+            showAlert('加载客户列表失败', 'danger');
+        }
+    });
+}
+
+// 打开电表模态框
+function openMeterModal(meterId = null) {
+    const modal = $('#meterModal');
+    const form = $('#meterForm')[0];
+    form.reset();
+    $('#meterId').val('');
+    
+    // 加载客户列表
+    loadCustomerList();
+    
+    if (meterId) {
+        // 编辑模式
+        $.ajax({
+            url: `/api/meters/${meterId}`,
+            method: 'GET',
+            success: function(data) {
+                $('#meterId').val(data.meterId);
+                $('#meterCode').val(data.meterCode);
+                $('#customerId').val(data.customerId);
+                $('#installationDate').val(data.installationDate ? new Date(data.installationDate).toISOString().slice(0, 16) : '');
+                $('#multiplier').val(data.multiplier);
+                $('#currentReading').val(data.currentReading);
+                modal.modal('show');
+            },
+            error: function() {
+                showAlert('加载电表数据失败', 'danger');
+            }
+        });
+    } else {
+        // 新增模式
+        modal.modal('show');
+    }
+}
+
+// 保存电表
+function saveMeter() {
+    const meterId = $('#meterId').val();
+    const data = {
+        meterCode: $('#meterCode').val(),
+        customerId: $('#customerId').val(),
+        installationDate: new Date($('#installationDate').val()).toISOString(),
+        multiplier: parseFloat($('#multiplier').val()),
+        currentReading: parseFloat($('#currentReading').val())
+    };
+    
+    if (meterId) {
+        // 更新
+        $.ajax({
+            url: `/api/meters/${meterId}`,
+            method: 'PUT',
+            contentType: 'application/json',
+            data: JSON.stringify(data),
+            success: function() {
+                showAlert('保存成功', 'success');
+                $('#meterModal').modal('hide');
+                loadMeters();
+            },
+            error: function(xhr) {
+                let message = '保存失败';
+                if (xhr.responseJSON && xhr.responseJSON.message) {
+                    message += ': ' + xhr.responseJSON.message;
+                }
+                showAlert(message, 'danger');
+            }
+        });
+    } else {
+        // 新增
+        $.ajax({
+            url: '/api/meters',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify(data),
+            success: function() {
+                showAlert('添加成功', 'success');
+                $('#meterModal').modal('hide');
+                loadMeters();
+            },
+            error: function(xhr) {
+                let message = '添加失败';
+                if (xhr.responseJSON && xhr.responseJSON.message) {
+                    message += ': ' + xhr.responseJSON.message;
+                }
+                showAlert(message, 'danger');
+            }
+        });
+    }
+}
+
+// 编辑电表
+function editMeter(meterId) {
+    openMeterModal(meterId);
+}
+
+// 删除电表
+function deleteMeter(meterId) {
+    if (confirm('确定要删除这个电表吗？')) {
+        $.ajax({
+            url: `/api/meters/${meterId}`,
+            method: 'DELETE',
+            success: function() {
+                showAlert('删除成功', 'success');
+                loadMeters();
+            },
+            error: function() {
+                showAlert('删除失败', 'danger');
+            }
+        });
+    }
 }
 
 // 初始化抄表任务表格
@@ -493,21 +662,6 @@ function openCustomerModal(customerNo = null) {
     } else {
         // 新增模式 - 清空表单
         modal.find('form')[0].reset();
-    }
-    modal.modal('show');
-}
-
-// 打开电表模态框
-function openMeterModal(meterNo = null) {
-    const modal = $('#meterModal');
-    if (meterNo) {
-        // 编辑模式 - 加载电表数据
-        loadMeterData(meterNo);
-    } else {
-        // 新增模式 - 清空表单
-        modal.find('form')[0].reset();
-        // 加载客户列表
-        loadCustomerList();
     }
     modal.modal('show');
 }
