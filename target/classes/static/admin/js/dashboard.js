@@ -97,7 +97,7 @@ function loadDashboardStats() {
 function initializeCustomersTable() {
     customersTable = $('#customersTable').DataTable({
         language: {
-            url: '//cdn.datatables.net/plug-ins/1.10.24/i18n/Chinese.json'
+            url: '/admin/js/Chinese.json'
         },
         columns: [
             { data: 'customerNo' },
@@ -243,7 +243,7 @@ $(document).on('click', '.btn-primary[onclick="openCustomerModal()"]', function(
 function initializeMetersTable() {
     metersTable = $('#metersTable').DataTable({
         language: {
-            url: '//cdn.datatables.net/plug-ins/1.10.24/i18n/Chinese.json'
+            url: '/admin/js/Chinese.json'
         },
         columns: [
             { data: 'meterNo' },
@@ -276,7 +276,7 @@ function initializeMetersTable() {
 function initializeTasksTable() {
     tasksTable = $('#tasksTable').DataTable({
         language: {
-            url: '//cdn.datatables.net/plug-ins/1.10.24/i18n/Chinese.json'
+            url: '/admin/js/Chinese.json'
         },
         columns: [
             { data: 'taskId' },
@@ -306,7 +306,7 @@ function initializeTasksTable() {
 function initializeReadingsTable() {
     readingsTable = $('#readingsTable').DataTable({
         language: {
-            url: '//cdn.datatables.net/plug-ins/1.10.24/i18n/Chinese.json'
+            url: '/admin/js/Chinese.json'
         },
         columns: [
             { data: 'readingId' },
@@ -333,7 +333,7 @@ function initializeReadingsTable() {
     loadReadings();
 }
 
-// 初始化电价设置
+// 初始化电价设置页面
 function initializePricing() {
     // 加载当前电价
     loadCurrentPrices();
@@ -341,13 +341,147 @@ function initializePricing() {
     // 初始化价格历史表格
     priceHistoryTable = $('#priceHistoryTable').DataTable({
         language: {
-            url: '//cdn.datatables.net/plug-ins/1.10.24/i18n/Chinese.json'
+            url: '/admin/js/Chinese.json'
         },
         order: [[0, 'desc']]
     });
     
     // 加载价格历史
     loadPriceHistory();
+    
+    // 绑定事件
+    bindPricingEvents();
+}
+
+// 加载当前电价
+function loadCurrentPrices() {
+    $.ajax({
+        url: '/api/electricity-price/current',
+        method: 'GET',
+        success: function(data) {
+            if (data) {
+                $('#residentialPriceDisplay').text(data.residentialPrice ? data.residentialPrice.toFixed(2) : '0.00');
+                $('#commercialPriceDisplay').text(data.commercialPrice ? data.commercialPrice.toFixed(2) : '0.00');
+            }
+        },
+        error: function() {
+            showAlert('加载当前电价失败', 'danger');
+        }
+    });
+}
+
+// 加载价格历史
+function loadPriceHistory() {
+    $.ajax({
+        url: '/api/electricity-price/history',
+        method: 'GET',
+        success: function(data) {
+            priceHistoryTable.clear();
+            
+            // 按客户类型分组存储上一次的价格
+            let priceMap = {
+                'RESIDENTIAL': [],
+                'COMMERCIAL': []
+            };
+            
+            // 首先将数据按类型分组
+            data.forEach(function(item) {
+                priceMap[item.customerType].push(item);
+            });
+            
+            // 处理每种类型的价格历史
+            for (let type in priceMap) {
+                let prices = priceMap[type];
+                // 按日期降序排序
+                prices.sort((a, b) => new Date(b.effectiveDate) - new Date(a.effectiveDate));
+                
+                // 处理每条记录
+                for (let i = 0; i < prices.length; i++) {
+                    let item = prices[i];
+                    let previousPrice = i < prices.length - 1 ? prices[i + 1].unitPrice : null;
+                    
+                    priceHistoryTable.row.add([
+                        item.effectiveDate,
+                        item.customerType === 'RESIDENTIAL' ? '居民用电' : '商业用电',
+                        previousPrice ? previousPrice.toFixed(2) : '-',
+                        item.unitPrice.toFixed(2),
+                        '-' // 操作人（如需可扩展）
+                    ]);
+                }
+            }
+            
+            // 重新按日期降序排序整个表格
+            priceHistoryTable.order([0, 'desc']).draw();
+        },
+        error: function() {
+            showAlert('加载价格历史失败', 'danger');
+        }
+    });
+}
+
+// 绑定电价设置相关事件
+function bindPricingEvents() {
+    // 保存电价
+    $('#savePrice').off('click').on('click', function() {
+        const type = $('#priceType').val();
+        const price = type === 'RESIDENTIAL' ? 
+            $('#residentialPrice').val() : 
+            $('#commercialPrice').val();
+            
+        if (!price || isNaN(price) || price <= 0) {
+            showAlert('请输入有效的电价', 'danger');
+            return;
+        }
+
+        $.ajax({
+            url: '/api/electricity-price',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({
+                customerType: type,
+                unitPrice: parseFloat(price),
+                effectiveDate: new Date().toISOString().split('T')[0]
+            }),
+            success: function(response) {
+                showAlert('电价修改成功', 'success');
+                $('#priceModal').modal('hide');
+                
+                // 清空输入框
+                $('#residentialPrice').val('');
+                $('#commercialPrice').val('');
+                
+                // 立即刷新显示
+                setTimeout(function() {
+                    loadCurrentPrices();
+                    loadPriceHistory();
+                }, 100);
+            },
+            error: function(xhr) {
+                let errorMessage = '电价修改失败';
+                if (xhr.responseJSON && xhr.responseJSON.message) {
+                    errorMessage += ': ' + xhr.responseJSON.message;
+                }
+                showAlert(errorMessage, 'danger');
+            }
+        });
+    });
+}
+
+// 打开电价设置模态框
+function openPriceModal(type) {
+    $('#priceType').val(type);
+    $('#residentialPrice').val('');
+    $('#commercialPrice').val('');
+    
+    if (type === 'RESIDENTIAL') {
+        $('#residentialPrice').closest('.form-group').show();
+        $('#commercialPrice').closest('.form-group').hide();
+    } else {
+        $('#residentialPrice').closest('.form-group').hide();
+        $('#commercialPrice').closest('.form-group').show();
+    }
+    
+    $('#priceModal').modal('show');
 }
 
 // 打开客户模态框
@@ -393,15 +527,6 @@ function openReadingModal(taskId = null) {
     modal.modal('show');
 }
 
-// 打开电价设置模态框
-function openPriceModal(type) {
-    const modal = $('#priceModal');
-    const title = type === 'RESIDENTIAL' ? '居民用电价格' : '商业用电价格';
-    modal.find('.modal-title').text(`修改${title}`);
-    modal.find('#priceType').val(type);
-    modal.modal('show');
-}
-
 // 退出登录
 function logout() {
     if (confirm('确定要退出登录吗？')) {
@@ -426,17 +551,33 @@ function showAlert(message, type) {
     // 移除现有的提示
     document.querySelectorAll('.alert').forEach(alert => alert.remove());
     
-    // 添加新提示
-    document.querySelector('.page-header').insertAdjacentHTML('afterend', alertHtml);
+    // 查找插入位置
+    let container = document.querySelector('.page-header');
+    if (!container) {
+        // 如果找不到 page-header，则插入到内容区域的开头
+        container = document.querySelector('#content');
+        if (container) {
+            container.insertAdjacentHTML('afterbegin', alertHtml);
+        }
+    } else {
+        container.insertAdjacentHTML('afterend', alertHtml);
+    }
     
     // 自动关闭
     if (type === 'success' || type === 'info') {
         setTimeout(() => {
-            document.querySelector('.alert').remove();
+            const alert = document.querySelector('.alert');
+            if (alert) {
+                alert.remove();
+            }
         }, 3000);
     }
 }
 
-// 这里添加其他辅助函数...
-// 例如：loadCustomers(), loadMeters(), loadTasks() 等
-// 这些函数将通过API调用后端获取数据 
+function initializeCharts() {
+    // 空实现，防止JS报错
+} 
+
+function loadRecentReadings() {
+    // 空实现，防止JS报错
+} 
