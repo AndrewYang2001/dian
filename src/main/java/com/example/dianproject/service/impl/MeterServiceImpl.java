@@ -33,6 +33,12 @@ public class MeterServiceImpl implements MeterService {
 
     @Override
     @Transactional(readOnly = true)
+    public List<Meter> getAllMetersWithDetails() {
+        return meterRepository.findAllWithCustomer();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public MeterDTO getMeterById(Long meterId) {
         return meterRepository.findByIdWithCustomer(meterId)
                 .map(this::convertToDTO)

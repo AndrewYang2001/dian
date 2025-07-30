@@ -1,6 +1,7 @@
 package com.example.dianproject.controller;
 
 import com.example.dianproject.dto.MeterDTO;
+import com.example.dianproject.entity.Meter;
 import com.example.dianproject.service.MeterService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
@@ -14,6 +15,11 @@ public class MeterController {
 
     @Autowired
     private MeterService meterService;
+
+    @GetMapping("/all")
+    public ResponseEntity<List<Meter>> getAllMetersWithDetails() {
+        return ResponseEntity.ok(meterService.getAllMetersWithDetails());
+    }
 
     @GetMapping
     public ResponseEntity<List<MeterDTO>> getAllMeters() {

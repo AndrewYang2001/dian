@@ -1,5 +1,5 @@
 // 全局变量
-let tasksTable, readingsTable, historyTable;
+let readingsTable, historyTable;
 
 // 页面加载完成后执行
 document.addEventListener('DOMContentLoaded', function() {
@@ -62,9 +62,7 @@ function loadPage(page) {
                 case 'dashboard':
                     initializeDashboard();
                     break;
-                case 'reading-tasks':
-                    initializeTasksTable();
-                    break;
+
                 case 'meter-reading':
                     initializeReadingsTable();
                     break;
@@ -85,40 +83,7 @@ function initializeDashboard() {
     loadDashboardStats();
 }
 
-// 初始化抄表任务表格
-function initializeTasksTable() {
-    tasksTable = $('#tasksTable').DataTable({
-        language: {
-            url: '//cdn.datatables.net/plug-ins/1.10.24/i18n/Chinese.json'
-        },
-        columns: [
-            { data: 'taskId' },
-            { data: 'customerNo' },
-            { data: 'customerName' },
-            { data: 'meterNo' },
-            { data: 'lastReadingDate' },
-            {
-                data: 'status',
-                render: function(data) {
-                    return `<span class="status-badge status-${data.toLowerCase()}">${getStatusText(data)}</span>`;
-                }
-            },
-            {
-                data: null,
-                render: function(data) {
-                    return `
-                        <button class="btn btn-sm btn-primary btn-action" onclick="startReading('${data.taskId}')">
-                            <i class="fas fa-clipboard-check"></i> 开始抄表
-                        </button>
-                    `;
-                }
-            }
-        ]
-    });
-    
-    // 加载任务数据
-    loadTasks();
-}
+
 
 // 初始化抄表记录表格
 function initializeReadingsTable() {
@@ -146,24 +111,7 @@ function initializeHistoryTable() {
     loadHistory();
 }
 
-// 开始抄表
-function startReading(taskId) {
-    // 加载任务详情
-    loadTaskDetails(taskId);
-    // 打开抄表模态框
-    $('#readingModal').modal('show');
-}
 
-// 获取状态文本
-function getStatusText(status) {
-    const statusMap = {
-        'PENDING': '待处理',
-        'IN_PROGRESS': '进行中',
-        'COMPLETED': '已完成',
-        'OVERDUE': '已逾期'
-    };
-    return statusMap[status] || status;
-}
 
 // 退出登录
 function logout() {

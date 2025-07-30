@@ -1,37 +1,18 @@
 // 全局变量
-let customersTable, metersTable, tasksTable, readingsTable, priceHistoryTable;
+let customersTable, metersTable, readingsTable, priceHistoryTable;
 let customerTypeChart, monthlyConsumptionChart;
 
 // 页面加载完成后执行
 document.addEventListener('DOMContentLoaded', function() {
     // 初始化侧边栏
     initializeSidebar();
-    
+
     // 加载默认页面（仪表板）
     loadPage('dashboard');
     
     // 初始化退出按钮
     document.getElementById('logoutBtn').addEventListener('click', logout);
 });
-
-// 初始化侧边栏
-function initializeSidebar() {
-    document.querySelectorAll('.nav-link').forEach(link => {
-        link.addEventListener('click', function(e) {
-            e.preventDefault();
-            
-            // 移除所有活动状态
-            document.querySelectorAll('.nav-link').forEach(l => l.classList.remove('active'));
-            
-            // 添加活动状态到当前链接
-            this.classList.add('active');
-            
-            // 加载对应页面
-            const page = this.getAttribute('data-page');
-            loadPage(page);
-        });
-    });
-}
 
 // 加载页面内容
 function loadPage(page) {
@@ -51,9 +32,7 @@ function loadPage(page) {
                 case 'meters':
                     initializeMetersTable();
                     break;
-                case 'reading-tasks':
-                    initializeTasksTable();
-                    break;
+
                 case 'meter-reading':
                     initializeReadingsTable();
                     break;
@@ -68,16 +47,112 @@ function loadPage(page) {
         });
 }
 
+// 初始化侧边栏
+function initializeSidebar() {
+    document.querySelectorAll('.nav-link').forEach(link => {
+        link.addEventListener('click', function(e) {
+            e.preventDefault();
+            
+            // 移除所有导航项的active类
+            document.querySelectorAll('.nav-link').forEach(item => {
+                item.classList.remove('active');
+            });
+            
+            // 为当前点击的导航项添加active类
+            this.classList.add('active');
+            
+            // 获取要加载的页面名称
+            const page = this.getAttribute('data-page');
+            loadPage(page);
+        });
+    });
+}
+
+// 加载最近抄表记录
+function loadRecentReadings() {
+    $.ajax({
+        url: '/api/meter-readings/recent',
+        method: 'GET',
+        success: function(data) {
+            const tbody = $('#recentReadings');
+            tbody.empty();
+            
+            if (Array.isArray(data) && data.length > 0) {
+                data.forEach(reading => {
+                    const meterInfo = reading.meter ? reading.meter.meterCode : '未知';
+                    const customerInfo = reading.meter && reading.meter.customer ? 
+                        reading.meter.customer.customerName : '未知';
+                    const currentReading = reading.currentReading ? 
+                        parseFloat(reading.currentReading).toFixed(2) : '0.00';
+                    const readingDate = reading.readingDate ? 
+                        formatDate(reading.readingDate) : '未知';
+                    
+                    tbody.append(`
+                        <tr>
+                            <td>${meterInfo}</td>
+                            <td>${customerInfo}</td>
+                            <td class="text-right">${currentReading}</td>
+                            <td>${readingDate}</td>
+                        </tr>
+                    `);
+                });
+            } else {
+                tbody.append(`
+                    <tr>
+                        <td colspan="4" class="text-center text-muted">
+                            <i class="fas fa-info-circle"></i> 暂无抄表记录
+                        </td>
+                    </tr>
+                `);
+            }
+        },
+        error: function(error) {
+            console.error('加载最近抄表记录失败:', error);
+            const tbody = $('#recentReadings');
+            tbody.html(`
+                <tr>
+                    <td colspan="4" class="text-center text-danger">
+                        <i class="fas fa-exclamation-circle"></i> 加载失败，请刷新重试
+                    </td>
+                </tr>
+            `);
+        }
+    });
+}
+
+// 格式化日期
+function formatDate(dateString) {
+    if (!dateString) return '未知';
+    try {
+        const date = new Date(dateString);
+        if (isNaN(date.getTime())) return '未知';
+        
+        const year = date.getFullYear();
+        const month = String(date.getMonth() + 1).padStart(2, '0');
+        const day = String(date.getDate()).padStart(2, '0');
+        return `${year}-${month}-${day}`;
+    } catch (e) {
+        console.error('日期格式化错误:', e);
+        return '未知';
+    }
+}
+
 // 初始化仪表板
 function initializeDashboard() {
     // 加载统计数据
     loadDashboardStats();
     
+    // 加载最近抄表记录
+    loadRecentReadings();
+    
     // 初始化图表
     initializeCharts();
     
-    // 加载最近抄表记录
-    loadRecentReadings();
+    // 设置定时刷新
+    setInterval(function() {
+        loadDashboardStats();
+        loadRecentReadings();
+    }, 60000); // 每分钟刷新一次
 }
 
 // 加载仪表盘统计数据
@@ -88,6 +163,9 @@ function loadDashboardStats() {
         method: 'GET',
         success: function(count) {
             $('#totalCustomers').text(count);
+        },
+        error: function(error) {
+            console.error('获取客户总数失败:', error);
         }
     });
 
@@ -97,9 +175,62 @@ function loadDashboardStats() {
         method: 'GET',
         success: function(count) {
             $('#totalMeters').text(count);
+        },
+        error: function(error) {
+            console.error('获取电表总数失败:', error);
+        }
+    });
+
+    // 获取待抄表数
+    $.ajax({
+        url: '/api/meter-readings/count/pending',
+        method: 'GET',
+        success: function(count) {
+            $('#pendingReadings').text(count);
+            // 如果有待抄表，添加闪烁效果
+            if (count > 0) {
+                $('#pendingReadings').parent().addClass('text-warning blink');
+            } else {
+                $('#pendingReadings').parent().removeClass('text-warning blink');
+            }
+        },
+        error: function(error) {
+            console.error('获取待抄表数失败:', error);
+        }
+    });
+
+    // 获取本月抄表数
+    $.ajax({
+        url: '/api/meter-readings/count/monthly',
+        method: 'GET',
+        success: function(count) {
+            $('#monthlyReadings').text(count);
+        },
+        error: function(error) {
+            console.error('获取本月抄表数失败:', error);
         }
     });
 }
+
+// 添加CSS样式
+const style = document.createElement('style');
+style.textContent = `
+    .blink {
+        animation: blink-animation 1s steps(5, start) infinite;
+    }
+    @keyframes blink-animation {
+        to {
+            visibility: hidden;
+        }
+    }
+`;
+document.head.appendChild(style);
+
+// 定时刷新仪表盘数据
+setInterval(function() {
+    loadDashboardStats();
+    loadRecentReadings();
+}, 60000); // 每分钟刷新一次
 
 // 初始化客户管理表格
 function initializeCustomersTable() {
@@ -441,35 +572,7 @@ function deleteMeter(meterId) {
     }
 }
 
-// 初始化抄表任务表格
-function initializeTasksTable() {
-    tasksTable = $('#tasksTable').DataTable({
-        language: {
-            url: '/admin/js/Chinese.json'
-        },
-        columns: [
-            { data: 'taskId' },
-            { data: 'customerNo' },
-            { data: 'customerName' },
-            { data: 'meterNo' },
-            { data: 'lastReadingDate' },
-            { data: 'status' },
-            {
-                data: null,
-                render: function(data, type, row) {
-                    return `
-                        <button class="btn btn-sm btn-primary btn-action" onclick="startReading('${row.taskId}')">
-                            <i class="fas fa-clipboard-check"></i> 开始抄表
-                        </button>
-                    `;
-                }
-            }
-        ]
-    });
-    
-    // 加载任务数据
-    loadTasks();
-}
+
 
 // 初始化抄表记录表格
 function initializeReadingsTable() {
@@ -477,29 +580,241 @@ function initializeReadingsTable() {
         language: {
             url: '/admin/js/Chinese.json'
         },
+        ajax: {
+            url: '/api/meter-readings',
+            dataSrc: function(json) {
+                // 确保返回的是数组
+                return Array.isArray(json) ? json : [];
+            },
+            error: function(xhr, error, thrown) {
+                console.error('DataTables Ajax error:', error);
+                console.error('Server response:', xhr.responseText);
+                showAlert('加载数据失败：' + error, 'danger');
+            }
+        },
+        processing: true,
+        serverSide: false,
         columns: [
-            { data: 'readingId' },
-            { data: 'meterNo' },
-            { data: 'customerInfo' },
-            { data: 'lastReading' },
-            { data: 'currentReading' },
-            { data: 'consumption' },
-            { data: 'readingDate' },
+            { 
+                data: 'readingId',
+                defaultContent: ''
+            },
+            { 
+                data: null,
+                render: function(data, type, row) {
+                    return row.meter ? row.meter.meterCode : '';
+                },
+                title: '电表号'
+            },
+            { 
+                data: null,
+                render: function(data, type, row) {
+                    if (row.meter && row.meter.customer) {
+                        return row.meter.customer.customerName + 
+                               '<br/>电话: ' + row.meter.customer.phone +
+                               '<br/>地址: ' + row.meter.customer.address;
+                    }
+                    return '';
+                },
+                title: '客户信息'
+            },
+            { 
+                data: 'previousReading',
+                defaultContent: '0.00',
+                render: function(data) {
+                    return data ? parseFloat(data).toFixed(2) : '0.00';
+                }
+            },
+            { 
+                data: 'currentReading',
+                defaultContent: '0.00',
+                render: function(data) {
+                    return data ? parseFloat(data).toFixed(2) : '0.00';
+                }
+            },
+            { 
+                data: 'electricityUsage',
+                defaultContent: '0.00',
+                render: function(data) {
+                    return data ? parseFloat(data).toFixed(2) : '0.00';
+                }
+            },
+            { 
+                data: 'readingDate',
+                render: function(data) {
+                    return data ? new Date(data).toLocaleDateString() : '';
+                },
+                defaultContent: ''
+            },
             {
                 data: null,
                 render: function(data, type, row) {
+                    if (!row.readingId) return '';
                     return `
-                        <button class="btn btn-sm btn-info btn-action" onclick="viewReadingDetails('${row.readingId}')">
-                            <i class="fas fa-eye"></i>
+                        <button class="btn btn-sm btn-info btn-action" onclick="editReading(${row.readingId})">
+                            <i class="fas fa-edit"></i>
+                        </button>
+                        <button class="btn btn-sm btn-danger btn-action" onclick="deleteReading(${row.readingId})">
+                            <i class="fas fa-trash"></i>
                         </button>
                     `;
                 }
             }
         ]
     });
-    
-    // 加载抄表记录
-    loadReadings();
+}
+
+function formatDate(dateString) {
+    if (!dateString) return '';
+    const date = new Date(dateString);
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+}
+
+function formatDateTime(dateTimeString) {
+    if (!dateTimeString) return '';
+    const date = new Date(dateTimeString);
+    return date.toLocaleString('zh-CN', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false
+    });
+}
+
+function loadReadings() {
+    fetch('/api/meter-readings')
+        .then(response => response.json())
+        .then(data => {
+            const tbody = document.getElementById('readingsTableBody');
+            tbody.innerHTML = '';
+            data.forEach(reading => {
+                tbody.innerHTML += `
+                    <tr>
+                        <td>${reading.readingId}</td>
+                        <td>${reading.meterId}</td>
+                        <td>${reading.previousReading}</td>
+                        <td>${reading.currentReading}</td>
+                        <td>${reading.electricityUsage}</td>
+                        <td>${reading.readingDate}</td>
+                        <td>${reading.createdTime}</td>
+                        <td>
+                            <button class="btn btn-sm btn-primary" onclick="editReading(${JSON.stringify(reading).replace(/"/g, '&quot;')})">
+                                <i class="bi bi-pencil"></i>
+                            </button>
+                            <button class="btn btn-sm btn-danger" onclick="deleteReading(${reading.readingId})">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            });
+        })
+        .catch(error => console.error('Error:', error));
+}
+
+function openAddModal() {
+    document.getElementById('readingId').value = '';
+    document.getElementById('readingForm').reset();
+    document.getElementById('modalTitle').textContent = '新增抄表记录';
+    const readingModal = new bootstrap.Modal(document.getElementById('readingModal'));
+    readingModal.show();
+}
+
+function editReading(reading) {
+    document.getElementById('readingId').value = reading.readingId;
+    document.getElementById('meterIdInput').value = reading.meterId;
+    document.getElementById('previousReading').value = reading.previousReading;
+    document.getElementById('currentReading').value = reading.currentReading;
+    document.getElementById('readingDate').value = reading.readingDate;
+    document.getElementById('modalTitle').textContent = '编辑抄表记录';
+    const readingModal = new bootstrap.Modal(document.getElementById('readingModal'));
+    readingModal.show();
+}
+
+function saveReading() {
+    const reading = {
+        readingId: document.getElementById('readingId').value || null,
+        meterId: document.getElementById('meterIdInput').value,
+        previousReading: document.getElementById('previousReading').value,
+        currentReading: document.getElementById('currentReading').value,
+        readingDate: document.getElementById('readingDate').value
+    };
+
+    const url = reading.readingId ? `/api/meter-readings/${reading.readingId}` : '/api/meter-readings';
+    const method = reading.readingId ? 'PUT' : 'POST';
+
+    fetch(url, {
+        method: method,
+        headers: {
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(reading)
+    })
+    .then(response => response.json())
+    .then(() => {
+        const readingModal = bootstrap.Modal.getInstance(document.getElementById('readingModal'));
+        readingModal.hide();
+        loadReadings();
+    })
+    .catch(error => console.error('Error:', error));
+}
+
+function deleteReading(id) {
+    if (confirm('确定要删除这条记录吗？')) {
+        fetch(`/api/meter-readings/${id}`, {
+            method: 'DELETE'
+        })
+        .then(() => loadReadings())
+        .catch(error => console.error('Error:', error));
+    }
+}
+
+function searchReadings() {
+    const startDate = document.getElementById('startDate').value;
+    const endDate = document.getElementById('endDate').value;
+    const meterId = document.getElementById('meterId').value;
+
+    let url = '/api/meter-readings';
+    if (startDate && endDate) {
+        url = `/api/meter-readings/date-range?startDate=${startDate}&endDate=${endDate}`;
+    } else if (meterId) {
+        url = `/api/meter-readings/meter/${meterId}`;
+    }
+
+    fetch(url)
+        .then(response => response.json())
+        .then(data => {
+            const tbody = document.getElementById('readingsTableBody');
+            tbody.innerHTML = '';
+            data.forEach(reading => {
+                tbody.innerHTML += `
+                    <tr>
+                        <td>${reading.readingId}</td>
+                        <td>${reading.meterId}</td>
+                        <td>${reading.previousReading}</td>
+                        <td>${reading.currentReading}</td>
+                        <td>${reading.electricityUsage}</td>
+                        <td>${reading.readingDate}</td>
+                        <td>${reading.createdTime}</td>
+                        <td>
+                            <button class="btn btn-sm btn-primary" onclick="editReading(${JSON.stringify(reading).replace(/"/g, '&quot;')})">
+                                <i class="bi bi-pencil"></i>
+                            </button>
+                            <button class="btn btn-sm btn-danger" onclick="deleteReading(${reading.readingId})">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            });
+        })
+        .catch(error => console.error('Error:', error));
 }
 
 // 初始化电价设置页面
@@ -666,19 +981,187 @@ function openCustomerModal(customerNo = null) {
     modal.modal('show');
 }
 
+// 加载电表列表
+function loadMeterList() {
+    $.ajax({
+        url: '/api/meters/all',
+        method: 'GET',
+        success: function(data) {
+            const select = $('#meterNoSelect');
+            select.empty();
+            select.append('<option value="">请选择电表</option>');
+            
+            data.forEach(meter => {
+                const customerInfo = meter.customer ? 
+                    `${meter.customer.customerName} (${meter.customer.customerCode})` : '';
+                select.append(`<option value="${meter.meterId}">
+                    ${meter.meterCode} - ${customerInfo}
+                </option>`);
+            });
+        },
+        error: function(error) {
+            console.error('加载电表列表失败:', error);
+            showAlert('加载电表列表失败，请重试！', 'danger');
+        }
+    });
+}
+
+// 当选择电表时重置读数输入框
+$('#meterNoSelect').change(function() {
+    // 清空读数输入框
+    $('#previousReading').val('');
+    $('#currentReading').val('');
+    $('#consumption').text('0.00');
+});
+
+// 当输入读数时计算用电量
+$('#previousReading, #currentReading').on('input', function() {
+    const currentReading = parseFloat($('#currentReading').val()) || 0;
+    const previousReading = parseFloat($('#previousReading').val()) || 0;
+    const consumption = Math.max(0, currentReading - previousReading);
+    $('#consumption').text(consumption.toFixed(2));
+});
+
 // 打开抄表录入模态框
-function openReadingModal(taskId = null) {
-    const modal = $('#readingModal');
-    if (taskId) {
-        // 从任务加载 - 加载任务数据
-        loadTaskData(taskId);
-    } else {
-        // 新增模式 - 清空表单
-        modal.find('form')[0].reset();
-        // 加载电表列表
-        loadMeterList();
+function openReadingModal() {
+    // 重置表单
+    $('#readingForm')[0].reset();
+    $('#readingId').val('');
+    $('#consumption').text('0.00');
+    
+    // 加载电表列表
+    loadMeterList();
+    
+    // 设置当前日期
+    const today = new Date().toISOString().split('T')[0];
+    $('#readingDate').val(today);
+    
+    // 显示模态框
+    $('#readingModal').modal('show');
+}
+
+// 编辑抄表记录
+function editReading(id) {
+    // 先加载电表列表
+    loadMeterList();
+    
+    // 然后加载抄表记录数据
+    $.ajax({
+        url: `/api/meter-readings/${id}`,
+        method: 'GET',
+        success: function(data) {
+            $('#readingId').val(data.readingId);
+            $('#meterNoSelect').val(data.meterId);
+            $('#previousReading').val(parseFloat(data.previousReading).toFixed(2));
+            $('#currentReading').val(parseFloat(data.currentReading).toFixed(2));
+            $('#readingDate').val(formatDate(data.readingDate));
+            
+            // 计算用电量
+            const consumption = data.currentReading - data.previousReading;
+            $('#consumption').text(consumption.toFixed(2));
+            
+            // 显示提示信息
+            showAlert('修改本次读数将会自动更新后续抄表记录的上次读数', 'info');
+            
+            $('#readingModal').modal('show');
+        },
+        error: function(error) {
+            console.error('加载抄表记录失败:', error);
+            showAlert('加载抄表记录失败，请重试！', 'danger');
+        }
+    });
+}
+
+// 保存抄表记录
+function saveReading() {
+    // 表单验证
+    const readingId = $('#readingId').val();
+    const meterId = $('#meterNoSelect').val();
+    const previousReading = parseFloat($('#previousReading').val());
+    const currentReading = parseFloat($('#currentReading').val());
+    const readingDate = $('#readingDate').val();
+
+    if (!meterId) {
+        showAlert('请选择电表！', 'danger');
+        return;
     }
-    modal.modal('show');
+    if (isNaN(previousReading)) {
+        showAlert('请输入上次读数！', 'danger');
+        return;
+    }
+    if (isNaN(currentReading)) {
+        showAlert('请输入本次读数！', 'danger');
+        return;
+    }
+    if (!readingDate) {
+        showAlert('请选择抄表日期！', 'danger');
+        return;
+    }
+
+    // 验证读数逻辑
+    if (currentReading < previousReading) {
+        showAlert('本次读数不能小于上次读数！', 'danger');
+        return;
+    }
+
+    const reading = {
+        readingId: readingId || null,
+        meterId: parseInt(meterId),
+        previousReading: previousReading,
+        currentReading: currentReading,
+        electricityUsage: currentReading - previousReading,
+        readingDate: readingDate
+    };
+
+    const url = readingId ? `/api/meter-readings/${readingId}` : '/api/meter-readings';
+    const method = readingId ? 'PUT' : 'POST';
+
+    // 如果是编辑操作，显示确认对话框
+    if (readingId) {
+        if (!confirm('确定要修改这条抄表记录吗？')) {
+            return;
+        }
+    }
+
+    fetch(url, {
+        method: method,
+        headers: {
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(reading)
+    })
+    .then(response => {
+        if (!response.ok) {
+            return response.json().then(err => Promise.reject(err));
+        }
+        return response.json();
+    })
+    .then(() => {
+        $('#readingModal').modal('hide');
+        readingsTable.ajax.reload();
+        showAlert('抄表记录保存成功！', 'success');
+    })
+    .catch(error => {
+        console.error('Error:', error);
+        showAlert('保存失败：' + (error.message || '请重试！'), 'danger');
+    });
+}
+
+// 删除抄表记录
+function deleteReading(id) {
+    if (confirm('确定要删除这条抄表记录吗？')) {
+        fetch(`/api/meter-readings/${id}`, {
+            method: 'DELETE'
+        })
+        .then(() => {
+            readingsTable.ajax.reload();
+            showAlert('抄表记录删除成功！', 'success');
+        })
+        .catch(error => {
+            console.error('Error:', error);
+            showAlert('删除失败，请重试！', 'danger');
+        });
+    }
 }
 
 // 退出登录
